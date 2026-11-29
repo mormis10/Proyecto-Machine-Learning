@@ -50,10 +50,12 @@ def main():
     
     feats = pd.read_parquet(OUT)
     params = params_ultimo_fold()
-    filas = {}
+    filas, P = {}, {}
     for nombre, make_fn in [("logreg", make_logreg), ("gboost", make_gboost)]:
         modelo = make_fn(**params[nombre]).fit(feats[MODEL_COLS], feats["FTR"])
-        p = dict(zip(modelo.classes_, modelo.predict_proba(x)[0]))
+        P[nombre] = dict(zip(modelo.classes_, modelo.predict_proba(x)[0]))
+    P["ensemble"] = {k: 0.5 * P["logreg"][k] + 0.5 * P["gboost"][k] for k in "HDA"}
+    for nombre, p in P.items():
         filas[nombre] = {"Local (H)": p["H"], "Empate (D)": p["D"], "Visita (A)": p["A"]}
 
     print(f"\n{home} (local) vs {away} (visita)  |  datos hasta {m['Date'].max():%d/%m/%Y}")

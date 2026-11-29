@@ -41,7 +41,7 @@ def test_ambos_modelos_predicen(feats):
     f = _fold(feats)
     Xtr, ytr = get_xy(feats, f.train_idx)
     Xte, _ = get_xy(feats, f.test_idx)
-    for model in (make_logreg(), make_gboost(n_estimators=30)):
+    for model in (make_logreg(), make_gboost(max_iter=30)):
         p = model.fit(Xtr, ytr).predict_proba(Xte)
         assert p.shape == (len(Xte), 3)
         np.testing.assert_allclose(p.sum(axis=1), 1.0)

@@ -1,20 +1,20 @@
 
 == 1) Faltantes en columnas FUENTE de tiros (% por era) ==
-SeasonStart  93/94-99/00 (burn-in)  00/01-09/10  10/11-19/20  20/21-25/26
+SeasonStart  93/94-99/00 (burn-in)  00/01-09/10  10/11-19/20  20/21-26/27
 HS                           100.0          0.0          0.0          0.0
 AS                           100.0          0.0          0.0          0.0
 HST                          100.0          0.0          0.0          0.0
 AST                          100.0          0.0          0.0          0.0
 
 == 2) Faltantes en features ANTES de imputar (% por era) ==
-SeasonStart              93/94-99/00 (burn-in)  00/01-09/10  10/11-19/20  20/21-25/26
+SeasonStart              93/94-99/00 (burn-in)  00/01-09/10  10/11-19/20  20/21-26/27
 elo_diff                                  0.00         0.00         0.00         0.00
-diff_form_points                          0.78         0.26         0.16         0.09
-diff_form_gf                              0.78         0.26         0.16         0.09
-diff_form_ga                              0.78         0.26         0.16         0.09
-diff_form_venue_points                    1.56         0.53         0.32         0.18
-diff_form_venue_gf                        1.56         0.53         0.32         0.18
-diff_form_venue_ga                        1.56         0.53         0.32         0.18
+diff_form_points                          0.78         0.26         0.16         0.08
+diff_form_gf                              0.78         0.26         0.16         0.08
+diff_form_ga                              0.78         0.26         0.16         0.08
+diff_form_venue_points                    1.56         0.53         0.32         0.17
+diff_form_venue_gf                        1.56         0.53         0.32         0.17
+diff_form_venue_ga                        1.56         0.53         0.32         0.17
 diff_roll_shots_for                     100.00         0.66         0.18         0.13
 diff_roll_shots_against                 100.00         0.66         0.18         0.13
 diff_roll_sot_for                       100.00         0.66         0.18         0.13
@@ -23,7 +23,7 @@ home_pocos_partidos                       0.00         0.00         0.00        
 away_pocos_partidos                       0.00         0.00         0.00         0.00
 
 == 3) Faltantes en features FINALES (% por era) ==
-SeasonStart              93/94-99/00 (burn-in)  00/01-09/10  10/11-19/20  20/21-25/26
+SeasonStart              93/94-99/00 (burn-in)  00/01-09/10  10/11-19/20  20/21-26/27
 elo_diff                                   NaN          0.0          0.0          0.0
 diff_form_points                           NaN          0.0          0.0          0.0
 diff_form_gf                               NaN          0.0          0.0          0.0
@@ -38,7 +38,7 @@ diff_roll_sot_against                      NaN          0.0          0.0        
 home_pocos_partidos                        NaN          0.0          0.0          0.0
 away_pocos_partidos                        NaN          0.0          0.0          0.0
 
-== 4) Partidos: 9880 desde 2000/01 -> 9871 en features (descartados: 9) ==
+== 4) Partidos: 9980 desde 2000/01 -> 9971 en features (descartados: 9) ==
 
 == 5) Distribución de clases por temporada (features finales) ==
 FTR        H    D    A   H_%   D_%   A_%  partidos
@@ -69,3 +69,4 @@ Season
 2023/24  175   82  123  46.1  21.6  32.4       380
 2024/25  155   93  132  40.8  24.5  34.7       380
 2025/26  162  104  114  42.6  27.4  30.0       380
+2026/27   42   27   31  42.0  27.0  31.0       100

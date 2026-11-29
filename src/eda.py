@@ -5,7 +5,13 @@ import numpy as np
 import pandas as pd
 
 from features import CLEAN, ROOT, MODEL_COLS, build_features
+from sklearn.calibration import calibration_curve
 
+
+PRED = ROOT / "data/processed/predictions.parquet"
+CAL_MODELOS = ["elo", "logreg", "gboost", "ensemble"]   # sin baseline
+CAL_CLASES = {"A": "Visita (A)", "D": "Empate (D)", "H": "Local (H)"}
+CAL_BINS = 8
 FIG = ROOT / "docs/figures"
 
 
@@ -58,6 +64,34 @@ def plot_correlacion(feats):
     plt.close(fig)
     return corr
 
+def plot_calibracion(preds):
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.8))
+    filas = []
+    for ax, (c, titulo) in zip(axes, CAL_CLASES.items()):
+        vals = []
+        for modelo in CAL_MODELOS:
+            d = preds[preds["modelo"] == modelo]
+            if d.empty:
+                continue
+            y, p = (d["FTR"] == c).to_numpy(), d[f"p_{c}"].to_numpy()
+            frac, medio = calibration_curve(y, p, n_bins=CAL_BINS, strategy="quantile")
+            ax.plot(medio, frac, marker="o", label=modelo)
+            vals += [*medio, *frac]
+            filas.append(dict(clase=c, modelo=modelo, ece=float(np.mean(np.abs(frac - medio)))))
+        lo, hi = min(vals) - 0.02, max(vals) + 0.02
+        ax.plot([lo, hi], [lo, hi], "k--", lw=1, label="perfecta")
+        ax.set(title=titulo, xlabel="Probabilidad predicha", ylabel="Frecuencia observada",
+               xlim=(lo, hi), ylim=(lo, hi))
+        ax.grid(alpha=0.3)
+    axes[0].legend()
+    fig.suptitle("Calibración por clase (temporadas de prueba)")
+    fig.tight_layout()
+    fig.savefig(FIG / "04_calibracion.png", dpi=130)
+    plt.close(fig)
+
+    tabla = pd.DataFrame(filas).pivot(index="modelo", columns="clase", values="ece").round(4)
+    tabla.to_csv(ROOT / "docs/calibration_ece.csv")
+    return tabla
 
 if __name__ == "__main__":
     FIG.mkdir(parents=True, exist_ok=True)
@@ -68,4 +102,9 @@ if __name__ == "__main__":
     corr = plot_correlacion(feats)
     pares = corr.where(np.triu(np.ones(corr.shape, bool), 1)).stack()
     print(pares[pares.abs() > 0.7].sort_values(key=abs, ascending=False).round(2).to_string())
+
+    if PRED.exists():
+        print("\nECE por clase:\n", plot_calibracion(pd.read_parquet(PRED)))
+    else:
+        print("\n(sin predictions.parquet: corre evaluate.py para generar la figura de calibración)")
     print(f"Figuras en {FIG.relative_to(ROOT)}")
