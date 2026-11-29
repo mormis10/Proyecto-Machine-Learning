@@ -2,7 +2,10 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import log_loss
 
-from evaluate import LABELS, brier, metricas, elegir_params
+import evaluate
+from metrics import LABELS, brier, metricas
+from evaluate import elegir_logreg, elegir_gboost
+from features import MODEL_COLS
 from models import get_xy, make_logreg
 from significance import logloss_por_partido
 from splits import walk_forward_splits
@@ -14,7 +17,7 @@ def _fold(feats, test_season=2022):
 
 def test_brier_casos_conocidos():
     y = pd.Series(["H", "D", "A"])
-    perfecta = np.array([[0, 0, 1], [0, 1, 0], [1, 0, 0]], dtype=float)  
+    perfecta = np.array([[0, 0, 1], [0, 1, 0], [1, 0, 0]], dtype=float)
     assert brier(y, perfecta) == 0
     uniforme = np.full((3, 3), 1 / 3)
     assert np.isclose(brier(y, uniforme), 2 / 3)
@@ -22,7 +25,7 @@ def test_brier_casos_conocidos():
 
 def test_baseline_accuracy_es_siempre_local():
     y = pd.Series(["H", "H", "D", "A", "H"])
-    P = np.tile([0.3, 0.25, 0.45], (len(y), 1))   
+    P = np.tile([0.3, 0.25, 0.45], (len(y), 1))
     assert metricas(y, P)["accuracy"] == (y == "H").mean()
 
 
@@ -43,12 +46,38 @@ def test_logloss_por_partido_coincide_con_sklearn():
     assert np.isclose(logloss_por_partido(preds)["ll"].mean(), log_loss(y, P, labels=LABELS))
 
 
-def test_ajuste_no_ve_la_temporada_de_prueba(feats):
+def test_rps_casos_conocidos():
+    from metrics import rps
+    y = pd.Series(["H", "D", "A"])
+    perfecta = np.array([[0, 0, 1], [0, 1, 0], [1, 0, 0]], dtype=float)
+    assert rps(y, perfecta) == 0
+    # predecir A con certeza cuando fue H es peor que predecir D (RPS respeta el orden)
+    y1 = pd.Series(["H"])
+    assert rps(y1, np.array([[1.0, 0, 0]])) > rps(y1, np.array([[0, 1.0, 0]]))
+
+
+def test_logreg_no_ve_la_temporada_de_prueba(feats):
     f = _fold(feats)
     grid = [dict(C=c) for c in [0.01, 1.0]]
-    antes = elegir_params(make_logreg, grid, feats, f)
+    antes = elegir_logreg(grid, feats, f, MODEL_COLS)
 
     alterado = feats.copy()
     alterado.loc[f.test_idx, "FTR"] = "A"
-    despues = elegir_params(make_logreg, grid, alterado, f)
+    despues = elegir_logreg(grid, alterado, f, MODEL_COLS)
     assert antes == despues
+    assert antes[0] in grid
+
+
+def test_gboost_no_ve_la_temporada_de_prueba(feats, monkeypatch):
+    monkeypatch.setattr(evaluate, "N_MAX", 30)     # rápido
+    f = _fold(feats)
+    grid = [dict(max_depth=2, min_samples_leaf=50, learning_rate=0.05, l2_regularization=1.0)]
+    antes = elegir_gboost(grid, feats, f, MODEL_COLS)
+
+    alterado = feats.copy()
+    alterado.loc[f.test_idx, "FTR"] = "A"
+    despues = elegir_gboost(grid, alterado, f, MODEL_COLS)
+    assert antes == despues
+    params, _ = antes
+    assert 1 <= params["max_iter"] <= 30
+    assert {k: v for k, v in params.items() if k != "max_iter"} in grid

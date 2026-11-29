@@ -3,7 +3,7 @@ import pandas as pd
 from features import CLEAN, ROOT, MODEL_COLS, build_features
 
 BINS = [1992, 1999, 2009, 2019, 2100]
-LABELS = ["93/94-99/00 (burn-in)", "00/01-09/10", "10/11-19/20", "20/21-25/26"]
+LABELS = ["93/94-99/00 (burn-in)", "00/01-09/10", "10/11-19/20", "20/21-26/27"]
 REPORT = ROOT / "docs/quality_report.txt"
 
 

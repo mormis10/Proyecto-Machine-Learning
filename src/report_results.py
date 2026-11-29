@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 from sklearn.calibration import calibration_curve
 from sklearn.metrics import log_loss
+from sklearn.inspection import permutation_importance
 
 from features import ROOT, MODEL_COLS
 from models import get_xy, make_gboost
@@ -12,14 +13,14 @@ from splits import walk_forward_splits
 
 FIG = ROOT / "docs/figures"
 LABELS = ["A", "D", "H"]
-COLORES = {"baseline": "tab:gray", "logreg": "tab:blue", "gboost": "tab:orange"}
-
+COLORES = {"baseline": "tab:gray", "elo": "tab:green", "logreg": "tab:blue",
+           "gboost": "tab:orange", "ensemble": "tab:purple"}
 
 def plot_logloss_por_temporada(res):
     """Log loss por temporada de cada modelo + diferencia GBM - LogReg."""
     tabla = res.pivot(index="season", columns="modelo", values="log_loss")
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4))
-    for m in ["baseline", "logreg", "gboost"]:
+    for m in ["baseline", "elo", "logreg", "gboost", "ensemble"]:
         a1.plot(tabla.index, tabla[m], marker="o", label=m, color=COLORES[m])
     a1.set(title="Log loss por temporada de prueba (menor es mejor)", xlabel="Temporada")
     a1.legend()
@@ -36,7 +37,7 @@ def plot_calibracion(preds, n_bins=10):
     """Curva de calibración de cada clase (H, D, A) para cada modelo."""
     fig, axes = plt.subplots(1, 3, figsize=(14, 4))
     for ax, c in zip(axes, ["H", "D", "A"]):
-        for m in ["logreg", "gboost"]:
+        for m in ["logreg", "gboost", "ensemble"]:
             sub = preds[preds["modelo"] == m]
             obs, pred = calibration_curve(sub["FTR"] == c, sub[f"p_{c}"],
                                           n_bins=n_bins, strategy="quantile")
@@ -61,21 +62,23 @@ def tabla_subgrupos_elo(preds):
                           log_loss=log_loss(sub["FTR"], P, labels=LABELS)))
     return pd.DataFrame(filas).pivot(index="grupo", columns="modelo", values="log_loss")
 
-
 def plot_importancias(feats):
-    """Feature importance de GBM entrenado en el último fold."""
+    """Importancia por permutación (aumento de log loss) en la validación del último fold."""
     ultimo = list(walk_forward_splits(feats))[-1]
-    X, y = get_xy(feats, ultimo.train_idx)
-    clf = make_gboost().fit(X, y).named_steps["clf"]
-    imp = pd.Series(clf.feature_importances_, index=MODEL_COLS).sort_values()
+    Xin, yin = get_xy(feats, ultimo.inner_train_idx)
+    Xval, yval = get_xy(feats, ultimo.val_idx)
+    modelo = make_gboost().fit(Xin, yin)
+    r = permutation_importance(modelo, Xval, yval, scoring="neg_log_loss",
+                               n_repeats=20, random_state=0)
+    imp = pd.Series(r.importances_mean, index=MODEL_COLS).sort_values()
     fig, ax = plt.subplots(figsize=(7, 5))
     ax.barh(imp.index, imp, color="tab:orange")
-    ax.set(title=f"Importancia de features (GBM, train < {ultimo.test_season})")
+    ax.set(title="Importancia por permutación (GBM, validación)",
+           xlabel="Aumento de log loss al permutar")
     fig.tight_layout()
     fig.savefig(FIG / "06_importancia_gbm.png", dpi=130)
     plt.close(fig)
     return imp
-
 
 def main():
     res = pd.read_csv(ROOT / "docs/results_by_season.csv")
