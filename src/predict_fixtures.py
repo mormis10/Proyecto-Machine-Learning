@@ -1,42 +1,25 @@
-"""Predice los próximos partidos de la Premier League y genera un reporte.
-
-Uso (desde la raíz del repo):
-    python src/predict_fixtures.py                    # baja fixtures y predice los próximos 7 días
-    python src/predict_fixtures.py --days 14
-    python src/predict_fixtures.py --file fixtures.csv   # sin red, con un CSV local
-
-Salidas:
-    docs/predictions/AAAA-MM-DD.md       reporte de esta corrida
-    docs/predictions/predictions_log.csv historial acumulado (sirve para evaluar después contra los resultados reales)
-"""
 import argparse
-import ast
 import sys
-import urllib.request
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
-from features import CLEAN, ROOT, MODEL_COLS, build_features
-from models import make_logreg, make_gboost
+from features import CLEAN, ROOT
+from predictor import predecir_partidos
+from sources import FIXTURES_URL, http_get
 from team_names import normalize_team
 
-FIXTURES_URL = "https://www.football-data.co.uk/fixtures.csv"
 FIXTURES_CACHE = ROOT / "data/external/fixtures.csv"
-RESULTS = ROOT / "docs/results_by_season.csv"
 REPORT_DIR = ROOT / "docs/predictions"
 LOG = REPORT_DIR / "predictions_log.csv"
 
 
-# ---------- 1. Fixtures ----------
 
 def descargar_fixtures():
-    """Baja fixtures.csv; si falla la red usa la última copia local."""
     FIXTURES_CACHE.parent.mkdir(parents=True, exist_ok=True)
-    req = urllib.request.Request(FIXTURES_URL, headers={"User-Agent": "Mozilla/5.0"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            FIXTURES_CACHE.write_bytes(r.read())
+        FIXTURES_CACHE.write_bytes(http_get(FIXTURES_URL))
     except Exception as e:
         if not FIXTURES_CACHE.exists():
             sys.exit(f"No pude bajar {FIXTURES_URL} ({e}) y no hay copia local. Usa --file.")
@@ -61,13 +44,13 @@ def leer_fixtures(path):
 
 
 def proximos(fx, m, dias, hoy):
-    """Filtra a la ventana [hoy, hoy+dias], quita los ya jugados y los equipos desconocidos."""
     fx = fx[(fx["Date"] >= hoy) & (fx["Date"] <= hoy + pd.Timedelta(days=dias))].copy()
     fx["SeasonStart"] = fx["Date"].map(lambda d: d.year if d.month >= 7 else d.year - 1)
 
     jugados = set(zip(m["SeasonStart"], m["HomeTeam"], m["AwayTeam"]))
-    ya = [(s, h, a) in jugados for s, h, a in zip(fx["SeasonStart"], fx["HomeTeam"], fx["AwayTeam"])]
-    fx = fx[~pd.Series(ya, index=fx.index)]
+    ya = np.array([(s, h, a) in jugados for s, h, a in zip(fx["SeasonStart"], fx["HomeTeam"], fx["AwayTeam"])],
+                  dtype=bool)
+    fx = fx[~ya]
 
     conocidos = set(m["HomeTeam"]) | set(m["AwayTeam"])
     desconocido = ~(fx["HomeTeam"].isin(conocidos) & fx["AwayTeam"].isin(conocidos))
@@ -78,56 +61,19 @@ def proximos(fx, m, dias, hoy):
 
 
 def un_partido_por_equipo(fx):
-    """Un equipo no puede aparecer dos veces: su 2º partido dependería del resultado del 1º,
-    que todavía no existe. Se conserva el primero y se avisa de los omitidos."""
     usados, keep = set(), []
     for h, a in zip(fx["HomeTeam"], fx["AwayTeam"]):
         ok = h not in usados and a not in usados
         keep.append(ok)
         if ok:
             usados |= {h, a}
-    omitidos = fx[~pd.Series(keep, index=fx.index)]
+    keep = np.array(keep, dtype=bool)
+    omitidos = fx[~keep]
     if not omitidos.empty:
         print(f"AVISO: {len(omitidos)} partido(s) omitidos por depender de un partido previo aún no jugado.",
               file=sys.stderr)
     return fx[keep].reset_index(drop=True)
 
-
-# ---------- 2. Features y modelos ----------
-
-def agregar_fixtures(m, fx):
-    """Agrega los partidos a predecir al final, un día después del último partido jugado.
-    El marcador de relleno no afecta sus propias features (todo usa solo partidos ANTERIORES),
-    y como ningún equipo se repite, tampoco contamina a los demás."""
-    ultimo = m.iloc[-1]
-    filas = pd.DataFrame(dict(
-        Season=fx["SeasonStart"].map(lambda s: f"{s}/{str(s + 1)[2:]}"),
-        SeasonStart=fx["SeasonStart"],
-        Date=ultimo["Date"] + pd.Timedelta(days=1),
-        HomeTeam=fx["HomeTeam"], AwayTeam=fx["AwayTeam"],
-        FTHG=0, FTAG=0, FTR="D",
-    ))
-    return pd.concat([m, filas], ignore_index=True)
-
-
-def params_ultimo_fold():
-    """Hiperparámetros elegidos por evaluate.py en la temporada de prueba más reciente."""
-    res = pd.read_csv(RESULTS)
-    ultima = res[res["season"] == res["season"].max()].set_index("modelo")
-    return {k: ast.literal_eval(ultima.loc[k, "params"]) for k in ["logreg", "gboost"]}
-
-
-def predecir(train, X):
-    params = params_ultimo_fold()
-    P = {}
-    for nombre, make_fn in [("logreg", make_logreg), ("gboost", make_gboost)]:
-        modelo = make_fn(**params[nombre]).fit(train[MODEL_COLS], train["FTR"])
-        P[nombre] = pd.DataFrame(modelo.predict_proba(X), columns=modelo.classes_, index=X.index)[["A", "D", "H"]]
-    P["ensemble"] = 0.5 * P["logreg"] + 0.5 * P["gboost"]
-    return P
-
-
-# ---------- 3. Reporte ----------
 
 def armar_resultado(fx, X, P):
     ens = P["ensemble"]
@@ -171,13 +117,15 @@ def agregar_al_log(res, datos_hasta, hoy):
         generado=hoy, datos_hasta=datos_hasta)
     if LOG.exists():
         nuevo = pd.concat([pd.read_csv(LOG, parse_dates=["Date", "generado", "datos_hasta"]), nuevo])
+    nuevo = nuevo.drop_duplicates(["Date", "HomeTeam", "AwayTeam", "datos_hasta"], keep="last")
     nuevo.to_csv(LOG, index=False)
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Predice los próximos partidos de la Premier League")
+    ap = argparse.ArgumentParser(description="Predice la próxima jornada de la Premier League")
     ap.add_argument("--days", type=int, default=7, help="ventana de días hacia adelante (default 7)")
     ap.add_argument("--file", help="CSV de fixtures local (formato football-data); evita la descarga")
+    ap.add_argument("--desde", help="fecha inicial AAAA-MM-DD (default: hoy)")
     args = ap.parse_args()
 
     m = pd.read_parquet(CLEAN)
@@ -188,18 +136,15 @@ def main():
               "las features de forma/Elo estarán desactualizadas.", file=sys.stderr)
 
     path = Path(args.file) if args.file else descargar_fixtures()
-    fx = un_partido_por_equipo(proximos(leer_fixtures(path), m, args.days, hoy))
+    desde = pd.Timestamp(args.desde) if args.desde else hoy
+    fx = un_partido_por_equipo(proximos(leer_fixtures(path), m, args.days, desde))
     if fx.empty:
-        print(f"No hay partidos pendientes en los próximos {args.days} días.")
+        print(f"No hay partidos pendientes en los próximos {args.days} días "
+              f"(fixtures leídos de {path}). Prueba con --days mayor o revisa ese archivo.")
         return
 
-    feats = build_features(agregar_fixtures(m, fx))
-    n = len(m)
-    X = feats.loc[feats.index >= n, MODEL_COLS]
-    assert len(X) == len(fx), f"se perdieron partidos al construir features: {len(X)} de {len(fx)}"
-    train = feats.loc[feats.index < n]
-
-    res = armar_resultado(fx, X, predecir(train, X))
+    X, P = predecir_partidos(m, fx)
+    res = armar_resultado(fx, X, P)
     reporte = escribir_reporte(res, datos_hasta, hoy)
     agregar_al_log(res, datos_hasta, hoy)
 

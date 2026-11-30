@@ -1,19 +1,12 @@
 import csv
 import hashlib
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data/raw"
+MANIFEST = RAW / "MANIFEST.csv"
 BASE_URL = "https://datahub.io/football/english-premier-league"
-FECHA = "2026-10-04"    
-
-# Archivos que no vienen del espejo de DataHub o que se bajaron en otra fecha
-EXCEPCIONES = {
-    "season-2627.csv": dict(
-        url="https://www.football-data.co.uk/mmz4281/2627/E0.csv",  # confirma esta URL
-        fecha="2026-11-19",                                          # fecha real de descarga
-    ),
-}
 
 
 def sha256(path):
@@ -24,17 +17,36 @@ def sha256(path):
     return h.hexdigest()
 
 
-def main():
-    with open(RAW / "MANIFEST.csv", "w", newline="") as f:
+def _leer_previo():
+    if not MANIFEST.exists():
+        return {}
+    with open(MANIFEST, newline="") as f:
+        return {r["archivo"]: r for r in csv.DictReader(f)}
+
+
+def main(urls=None):
+    """Regenera MANIFEST.csv."""
+    urls = urls or {}
+    hoy = date.today().isoformat()
+    previo = _leer_previo()
+
+    filas = []
+    for p in sorted(RAW.glob("season-*.csv")):
+        sha = sha256(p)
+        old = previo.get(p.name)
+        if old and old["sha256"] == sha:
+            url, fecha = old["url"], old["fecha_descarga"]
+        else:
+            url = urls.get(p.name) or (old["url"] if old else f"{BASE_URL}/{p.name}")
+            fecha = hoy
+        with open(p, encoding="latin-1") as fh:
+            n = sum(1 for _ in fh) - 1
+        filas.append([p.name, url, fecha, sha, n])
+
+    with open(MANIFEST, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["archivo", "url", "fecha_descarga", "sha256", "filas"])
-        for p in sorted(RAW.glob("season-*.csv")):
-            with open(p, encoding="latin-1") as fh:
-                filas = sum(1 for _ in fh) - 1
-            extra = EXCEPCIONES.get(p.name, {})
-            url = extra.get("url", f"{BASE_URL}/{p.name}")
-            fecha = extra.get("fecha", FECHA)
-            w.writerow([p.name, url, fecha, sha256(p), filas])
+        w.writerows(filas)
 
 
 if __name__ == "__main__":
