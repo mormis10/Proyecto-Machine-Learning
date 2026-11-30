@@ -24,24 +24,36 @@ def parse_dates(s):
 COLS = ["Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG", "FTR", "HTHG", "HTAG", "HTR", "Referee",
         "HS", "AS", "HST", "AST", "HF", "AF", "HC", "AC", "HY", "AY", "HR", "AR"]
 
-frames = []
-for p in sorted(RAW.glob("season-*.csv")):
-    df = pd.read_csv(p, encoding="latin-1")
-    df = df.dropna(how="all").reindex(columns=COLS)
-    df["Date"] = parse_dates(df["Date"].astype(str).str.strip())
-    for col in ["HomeTeam", "AwayTeam"]:
-        df[col] = df[col].map(normalize_team)
-    start, label = season_label(p.stem.split("-")[1])
-    df.insert(0, "Season", label)
-    df.insert(1, "SeasonStart", start)
-    frames.append(df)
 
-matches = (
-    pd.concat(frames, ignore_index=True)
-    .sort_values(["Date", "HomeTeam"], kind="stable")
-    .reset_index(drop=True)
-)
+def build_matches():
+    """data/raw/season-*.csv -> DataFrame limpio, ordenado por ["Date", "HomeTeam"], índice 0..n-1."""
+    frames = []
+    for p in sorted(RAW.glob("season-*.csv")):
+        df = pd.read_csv(p, encoding="latin-1")
+        df = df.dropna(how="all").reindex(columns=COLS)
+        df["Date"] = parse_dates(df["Date"].astype(str).str.strip())
+        for col in ["HomeTeam", "AwayTeam"]:
+            df[col] = df[col].map(normalize_team)
+        start, label = season_label(p.stem.split("-")[1])
+        df.insert(0, "Season", label)
+        df.insert(1, "SeasonStart", start)
+        frames.append(df)
 
-INTERIM.mkdir(parents=True, exist_ok=True)
-matches.to_parquet(INTERIM / "matches_clean.parquet", index=False)
-print(matches.groupby("Season").size())
+    return (
+        pd.concat(frames, ignore_index=True)
+        .sort_values(["Date", "HomeTeam"], kind="stable")
+        .reset_index(drop=True)
+    )
+
+
+def main(verbose=True):
+    matches = build_matches()
+    INTERIM.mkdir(parents=True, exist_ok=True)
+    matches.to_parquet(INTERIM / "matches_clean.parquet", index=False)
+    if verbose:
+        print(matches.groupby("Season").size())
+    return matches
+
+
+if __name__ == "__main__":
+    main()
